@@ -1,6 +1,6 @@
 [project]
 name = "dml-mp3tagger"
-version = "0.0.0"
+version = "2026.12.1000"
 description = ""
 readme = "README.md"
 requires-python = "==3.13.*"

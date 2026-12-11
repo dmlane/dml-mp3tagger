@@ -211,7 +211,7 @@ wheels = [
 
 [[package]]
 name = "dml-mp3tagger"
-version = "0.0.0"
+version = "2026.12.1000"
 source = { editable = "." }
 dependencies = [
     { name = "mutagen" },
