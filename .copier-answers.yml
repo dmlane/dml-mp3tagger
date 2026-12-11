@@ -1,0 +1,6 @@
+# Managed by Copier.
+_commit: '8451246'
+_src_path: git@github.com:dmlane-dev/copier-python.git
+package_name: mp3tagger
+project_description: ''
+python_version: '3.13'

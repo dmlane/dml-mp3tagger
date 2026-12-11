@@ -1,9 +1,8 @@
-""" Change mp3 tags to what I need"""
+"""Change mp3 tags to what I need"""
 
 import argparse
 import glob
 import os.path
-import shutil
 import sys
 from importlib.metadata import version
 
@@ -13,6 +12,7 @@ from mp3tagger._util import (
     RawFormatter,
     move_to_final,
     move_to_reject,
+    remove_temp_file,
     save_original_file,
 )
 from mp3tagger.config import read_config
@@ -117,17 +117,18 @@ class Mp3Tagger:
             reject_dir=self.reject_dir,
         )
         try:
-            id3 = ID3Handler()
-            id3.process_podcast(md)
-
+            ID3Handler().process_podcast(md)
+        except MyException:
+            move_to_reject(md)
+            print("\n    moved to reject ??????????")
+            raise
+        else:
             move_to_final(md)
 
             if self.remove_source_file:
                 save_original_file(md)
-        except Exception as inst:
-            print("\n    moved to reject ??????????")
-            move_to_reject(md)
-            raise inst
+        finally:
+            remove_temp_file(md)
         print(" - OK")
         return 0
 
@@ -143,8 +144,8 @@ class Mp3Tagger:
         good_files = 0
         for file_name in all_files:
             try:
-                self.process_file(file_name)
-                good_files += 1
+                if self.process_file(file_name) == 0:
+                    good_files += 1
             except MyException as inst:
                 msg = inst.msg
                 print(f"    ({msg})")
@@ -157,7 +158,7 @@ class Mp3Tagger:
             for file_name in bad_list:
                 print(f"    {file_name}")
         print("\nEnd of run ++++++++++")
-        return 0
+        return int(bad_files > 0)
 
     def run(self):
         """Main entry point"""
@@ -166,25 +167,26 @@ class Mp3Tagger:
         self.parse_args()
         self.read_config()
         self.validate_config()
-        self.process_all_files()
+        return self.process_all_files()
 
 
 def main():
     """Main entry point"""
-    if shutil.which("ffmpeg") is None:
-        print("**************************")
-        print("**** ffmpeg not found ****")
-        print("**************************")
-        sys.exit(1)
     try:
-        Mp3Tagger().run()
+        return Mp3Tagger().run()
     except MyException as e:
         print(e.msg)
-        sys.exit(1)
+        return 1
     except FileNotFoundError as e:
         print(f"File/directory not found: '{e}'")
-        sys.exit(1)
+        return 1
+    except OSError as e:
+        print(f"File operation failed: {e}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("Interrupted", file=sys.stderr)
+        return 130
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

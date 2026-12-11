@@ -1,11 +1,14 @@
-""" Utility classes and functions"""
+"""Utility classes and functions"""
 
 import argparse
+import errno
 import os
 import re
 import shutil
 import subprocess
+import tempfile
 import textwrap
+from contextlib import suppress
 
 
 class MyException(Exception):
@@ -41,6 +44,7 @@ class MyData:
         self._album_name = None
         self._release_date = None
         self._basename = None
+        self.temp_fn: str | None = None
         self._split_filename()
 
     def _split_filename(self):
@@ -132,11 +136,6 @@ class MyData:
         return "20" + self._release_date[:2]
 
     @property
-    def temp_fn(self):
-        """Return the temporary file name"""
-        return os.path.join(self._dest_dir, "temp.mp3")
-
-    @property
     def basename(self):
         """Return the basename"""
         return self._basename
@@ -163,60 +162,87 @@ class MyData:
 def copy_to_temp(md: MyData):
     """Copy the input file to a temporary file"""
     os.makedirs(md.album_dir, exist_ok=True)
-    shutil.copy(md.input_file, md.temp_fn)
-    return 0
+    with tempfile.NamedTemporaryFile(
+        dir=md.album_dir, prefix=".mp3tagger-", suffix=".mp3", delete=False
+    ) as temp:
+        md.temp_fn = temp.name
+    try:
+        shutil.copy(md.input_file, temp.name)
+    except OSError:
+        remove_temp_file(md)
+        raise
+    return temp.name
 
 
 def move_to_final(md: MyData):
     """Move the temporary file to the final file"""
-    shutil.move(md.temp_fn, md.output_file)
-    shutil.copystat(src=md.input_file, dst=md.output_file)
+    assert md.temp_fn is not None
+    shutil.copystat(src=md.input_file, dst=md.temp_fn)
+    os.link(md.temp_fn, md.output_file)
     return 0
+
+
+def move_original(src: str, dst: str) -> None:
+    """Move an original without overwriting an existing file."""
+    try:
+        os.link(src, dst)
+    except OSError as error:
+        if error.errno != errno.EXDEV:
+            raise
+        with tempfile.TemporaryDirectory(
+            dir=os.path.dirname(dst), prefix=".mp3tagger-original-"
+        ) as work_dir:
+            staged = os.path.join(work_dir, "original.mp3")
+            shutil.copy2(src, staged)
+            os.link(staged, dst)
+    os.unlink(src)
 
 
 def move_to_reject(md: MyData):
     """Move the input file to the reject folder"""
     os.makedirs(md.reject_dir, exist_ok=True)
-    shutil.move(md.input_file, md.reject_file)
-    if os.path.isfile(md.temp_fn):
-        os.remove(md.temp_fn)
+    move_original(md.input_file, md.reject_file)
     return 0
 
 
 def save_original_file(md: MyData):
     """Save the original file"""
     os.makedirs(md.backup_dir, exist_ok=True)
-    shutil.move(md.input_file, md.backup_file)
+    move_original(md.input_file, md.backup_file)
     return 0
 
 
 def remove_temp_file(md: MyData):
     """Remove the temporary file"""
-    os.remove(md.temp_fn)
-    return 0
+    if md.temp_fn is not None:
+        with suppress(FileNotFoundError):
+            os.remove(md.temp_fn)
+        md.temp_fn = None
 
 
 def ffmpeg_recover(md: MyData):
     """Try to make mp3 readable using ffmpeg"""
-    temp_file = "/tmp/mp3tagger_ffmpeg_recover.mp3"
-    result = None
-    try:
-        try:
-            print(f"\n **** Trying to recover\n{md.input_file}\nusing ffmpeg ****")
-            result = subprocess.run(
-                ["ffmpeg", "-y", "-i", md.temp_fn, temp_file], check=False, capture_output=True
-            )
-        except FileNotFoundError as e:
-            if e.errno == 2 and e.filename == "ffmpeg":
-                raise MyException(code=1, msg="ffmpeg not found") from None
+    input_path = md.temp_fn
+    assert input_path is not None
+    with tempfile.TemporaryDirectory(dir=md.album_dir, prefix=".mp3tagger-recovery-") as work_dir:
+        output_path = os.path.join(work_dir, "recovered.mp3")
+        print(f"\n **** Trying to recover\n{md.input_file}\nusing ffmpeg ****")
+        command = ["ffmpeg", "-nostdin", "-y", "-i", input_path, "-f", "mp3"]
+        result = subprocess.run([*command, output_path], check=False, capture_output=True)
         if result.returncode == 0:
-            shutil.move(temp_file, md.temp_fn)
+            os.replace(output_path, input_path)
             return 0
-    except MyException as e:
-        print(f"\n **** {e.msg} ****\n")
-    # except subprocess.CalledProcessError as e:
-    #     print(e)
+        if result.returncode < 0:
+            raise OSError(f"FFmpeg was terminated by signal {-result.returncode}")
 
-    if os.path.isfile(temp_file):
-        os.remove(temp_file)
+        # Run the same encoder without writing to disk to distinguish input errors.
+        probe = subprocess.run(
+            [*command, "pipe:1"], check=False, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE
+        )
+        if probe.returncode < 0:
+            raise OSError(f"FFmpeg was terminated by signal {-probe.returncode}")
+        if probe.returncode == 0:
+            detail = result.stderr.decode(errors="replace").strip().splitlines()
+            message = detail[-1] if detail else f"exit status {result.returncode}"
+            raise OSError(f"FFmpeg could not write recovered audio: {message}")
     return 1

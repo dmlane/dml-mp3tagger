@@ -1,12 +1,15 @@
-""" Test the overall functionality """
+"""Test the overall functionality"""
 
 import glob
 import os
 import shutil
+import subprocess
+from pathlib import Path
 
 import pytest
 
-from mp3tagger.tagger import Mp3Tagger
+from mp3tagger._util import MyData, copy_to_temp, ffmpeg_recover, remove_temp_file
+from mp3tagger.tagger import Mp3Tagger, main
 
 BASE_DIR = "/tmp/mp3_tagger/tests"
 BACKUP_DIR = f"{BASE_DIR}/backup"
@@ -77,8 +80,7 @@ def test_non_mp3(monkeypatch):
             f"{REJECT_DIR}/testAlbum/pod_2024-01-31-not_a_mp3.mp3",
         ]
     )
-    cc = Mp3Tagger()
-    cc.run()
+    assert main() == 1
     actual_files = get_files()
     assert actual_files == expected_files
 
@@ -139,7 +141,7 @@ def test_mp3_stderrwith_3_files(capfd, monkeypatch):
         "    (Invalid release date: 240230)\n"
         "Processing file testAlbum/240310-test1.mp3 - OK\n"
         "Ignoring temporary file testAlbum/temp.mp3\n"
-        "Processed 3 good files 1 bad files.\n"
+        "Processed 2 good files 1 bad files.\n"
         "Bad files:\n"
         f"    {DOWNLOAD_DIR}/240230-anything.mp3\n"
         "\n"
@@ -190,3 +192,69 @@ def test_unrecoverable_file(monkeypatch):
     cc.run()
     actual_files = get_files()
     assert actual_files == expected_files
+
+
+@pytest.mark.parametrize("operation", ["move_to_final", "save_original_file"])
+def test_io_failure_preserves_source(monkeypatch, operation):
+    source = f"{DOWNLOAD_DIR}/240229-test1.mp3"
+    shutil.copy2(f"{RESOURCE_DIR}/240229-test1.mp3", source)
+    monkeypatch.setattr("sys.argv", ["tagger.py", "-r", "-c", f"{RESOURCE_DIR}/mp3tagger.ini"])
+
+    def fail(_data):
+        raise OSError("write failed")
+
+    monkeypatch.setattr(f"mp3tagger.tagger.{operation}", fail)
+    assert main() == 1
+    expected_files = [source]
+    if operation == "save_original_file":
+        expected_files.append(f"{MP3_DIR}/testAlbum/240229-test1.mp3")
+    assert get_files() == sorted(expected_files)
+    assert not list(Path(MP3_DIR).rglob(".mp3tagger-*"))
+
+
+def test_temp_files_are_independent_and_recovery_cleans_up(monkeypatch):
+    source = f"{DOWNLOAD_DIR}/240229-test1.mp3"
+    shutil.copy2(f"{RESOURCE_DIR}/240229-test1.mp3", source)
+    first = MyData(source, MP3_DIR, BACKUP_DIR, REJECT_DIR)
+    second = MyData(source, MP3_DIR, BACKUP_DIR, REJECT_DIR)
+    first_path = Path(copy_to_temp(first))
+    second_path = Path(copy_to_temp(second))
+    assert first_path != second_path
+
+    failure = FileNotFoundError(2, "No such file", "other")
+    recovery_paths = []
+
+    def fail(command, **_kwargs):
+        recovery_paths.append(Path(command[-1]))
+        recovery_paths[-1].touch()
+        raise failure
+
+    monkeypatch.setattr("mp3tagger._util.subprocess.run", fail)
+    for data in (first, second):
+        with pytest.raises(FileNotFoundError) as error:
+            ffmpeg_recover(data)
+        assert error.value is failure
+
+    assert recovery_paths[0] != recovery_paths[1]
+    assert all(not path.parent.exists() for path in recovery_paths)
+    remove_temp_file(first)
+    assert not first_path.exists()
+    assert second_path.is_file()
+    remove_temp_file(second)
+
+
+def test_ffmpeg_output_failure_preserves_source(monkeypatch):
+    filename = "pod_2022-08-10-recoverable.mp3"
+    source = f"{DOWNLOAD_DIR}/{filename}"
+    shutil.copy2(f"{RESOURCE_DIR}/{filename}", source)
+    monkeypatch.setattr("sys.argv", ["tagger.py", "-r", "-c", f"{RESOURCE_DIR}/mp3tagger.ini"])
+
+    def ffmpeg(command, **_kwargs):
+        if command[-1] == "pipe:1":
+            return subprocess.CompletedProcess(command, 0)
+        return subprocess.CompletedProcess(command, 1, stderr=b"No space left on device")
+
+    monkeypatch.setattr("mp3tagger._util.subprocess.run", ffmpeg)
+    assert main() == 1
+    assert get_files() == [source]
+    assert not list(Path(MP3_DIR).rglob(".mp3tagger-*"))

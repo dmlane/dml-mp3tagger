@@ -1,0 +1,47 @@
+name: Release Nix package
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        # Match the machines where this project is installed.
+        runner: [macos-15, ubuntu-24.04]
+    runs-on: ${{ matrix.runner }}
+    env:
+      CACHIX_CACHE: ${{ vars.CACHIX_CACHE }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: DeterminateSystems/nix-installer-action@main
+      - uses: cachix/cachix-action@v16
+        if: env.CACHIX_CACHE != ''
+        with:
+          name: ${{ env.CACHIX_CACHE }}
+          authToken: ${{ secrets.CACHIX_AUTH_TOKEN }}
+      - name: Check the project with locked dependencies
+        run: nix develop --no-update-lock-file --command env UV_LOCKED=1 make check
+      - name: Build and verify the installable CLI
+        shell: bash
+        run: |
+          package=$(nix build --no-update-lock-file --no-link --print-out-paths)
+          version=$("$package/bin/mp3tagger" --version)
+          test "$GITHUB_REF_NAME" = "v$version"
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

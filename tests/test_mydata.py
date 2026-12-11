@@ -1,4 +1,4 @@
-""" Test MyData class"""
+"""Test MyData class"""
 
 import os
 import re
@@ -37,7 +37,7 @@ def result_string(album, file_name):
         "reject_file": f"{REJECT_DIR}/{album}/{pod_fn}",
         "release_date": f"{date}",
         "release_year": f"20{year}",
-        "temp_fn": f"{DEST_DIR}/temp.mp3",
+        "temp_fn": None,
     }
     return res
 

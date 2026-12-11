@@ -1,11 +1,12 @@
-""" Read config file"""
+"""Read config file"""
 
 import os
 import shutil
+import sys
 from configparser import BasicInterpolation, ConfigParser
 from pathlib import Path
 
-import appdirs
+from platformdirs import user_config_dir
 
 PROJECT_ROOT = Path(__file__).parent.parent.parent
 
@@ -14,12 +15,27 @@ DEFAULT_CONFIG_FILE = os.path.join(
     os.path.dirname(os.path.realpath(__file__)), "data", "mp3tagger.ini"
 )
 
-# Local config which will override the default config file
-CONFIG_DIR = appdirs.user_config_dir("net.dmlane")
+
+def _config_dir() -> str:
+    app_name = "net.dmlane"
+    # Keep existing appdirs configs when platformdirs interprets XDG_CONFIG_HOME differently.
+    if sys.platform == "darwin":
+        legacy_base = os.path.expanduser("~/Library/Application Support")
+    elif sys.platform.startswith("linux"):
+        legacy_base = os.environ.get("XDG_CONFIG_HOME", os.path.expanduser("~/.config"))
+    else:
+        return user_config_dir(app_name)
+    legacy_dir = os.path.join(legacy_base, app_name)
+    if os.path.isfile(os.path.join(legacy_dir, "mp3tagger.ini")):
+        return legacy_dir
+    return user_config_dir(app_name)
+
+
+CONFIG_DIR = _config_dir()
 CONFIG = os.path.join(CONFIG_DIR, "mp3tagger.ini")
 
 # These will be used by ConfigParser to expand variables in the ini file
-VARS = {
+VARS: dict[str, str] = {
     # "BLANK": "blank",
 }
 
@@ -27,9 +43,7 @@ VARS = {
 class EnvInterpolation(BasicInterpolation):  # pylint: disable=too-few-public-methods
     """Interpolation which expands environment variables in values."""
 
-    def before_get(
-        self, parser, section, option, value, defaults
-    ):  # pylint: disable=too-many-arguments
+    def before_get(self, parser, section, option, value, defaults):  # pylint: disable=too-many-arguments
         """Expand environment variables in values"""
         value = super().before_get(parser, section, option, value, defaults)
 

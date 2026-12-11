@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Colors
+RED='\033[1;31m'
+GREEN='\033[1;32m'
+CYAN='\033[1;36m'
+RESET='\033[0m'
+
+printf '%b%s%b\n' "$CYAN" "Running pre-commit checks via Makefile…" "$RESET"
+
+print_box() {
+    local color="$1"
+    local message="  $2  "
+    local border
+
+    # %*s pads the empty string to the message width; -v stores it in border.
+    printf -v border '%*s' "${#message}" ''
+    border=${border// /═}
+    printf '\n%b╔%s╗\n║%s║\n╚%s╝%b\n\n' "$color" "$border" "$message" "$border" "$RESET"
+}
+
+fail_box() {
+    print_box "$RED" "$1"
+    exit 1
+}
+
+# Run Ruff formatting check
+echo "→ Checking formatting with Ruff"
+make format-check || fail_box "Formatting check failed. Run 'make format' and try again."
+
+# Run Ruff linting
+echo "→ Linting with Ruff"
+make lint || fail_box "Linting failed. Fix the issues before committing."
+
+print_box "$GREEN" "All pre-commit checks passed."

@@ -1,87 +1,95 @@
-[tool.poetry]
+[project]
 name = "dml-mp3tagger"
-version = "2024.11.1019"		# Published version is managed BY bumper
-description = "Change mp3 tags to what I want"
-authors = ["Dave Lane <cheery.koala5370@fastmail.com>"]
-license = "MIT"
+version = "0.0.0"
+description = ""
 readme = "README.md"
-repository = "https://github.com/dmlane/dml-mp3tagger"
-include = [
-   { path = 'LICENSE', format = 'sdist' },
-   { path = 'README.md', format = 'sdist' },
-   { path = 'docs', format = 'sdist' },
-   { path = 'tests', format = 'sdist' },
-]
-packages = [
-   { include = "mp3tagger", from = "src" },
+requires-python = "==3.13.*"
+dependencies = [
+    "mutagen>=1.48.1",
+    "platformdirs>=4.14.10",
 ]
 
-[tool.homebrew]
-# Set to false to skip building HomeBrew package
-build = true
-
-[tool.poetry.dependencies]
-python = ">=3.12,<4"
-appdirs = "^1.4.4"
-mutagen = "^1.47.0"
-python-dateutil = "^2.8.2"
-
-[tool.poetry.group.docs]
-optional = true
-
-[tool.poetry.group.docs.dependencies]
-myst-parser = ">=0.16"
-sphinx = ">=4.0"
-sphinx-autobuild = ">=2021.0"
-sphinx-rtd-theme = ">=1.0"
-
-[tool.poetry.group.dev.dependencies]
-black = ">=23.3.0"
-bumpver = ">=2022.1120"
-isort = ">=5.12.0"
-mypy = ">=1.2.0"
-pre-commit = "^3.5.0"
-pylint = ">=2.17.2"
-pypi-simple = "^1.4.0"
-pytest = ">=7.3.1"
-pytest-resource-path = "^1.3.0"
-setuptools = ">=68.2.2"
-mock = "^5.1.0"
-
-[tool.poetry.scripts]
-# Section managed with vi
+[project.scripts]
 mp3tagger = "mp3tagger.tagger:main"
 
-[[tool.poetry.source]]
-name = "repositories.fury"
-url = "https://pypi.fury.io/dave-lane/"
-priority = "supplemental"
-
 [build-system]
-requires = ["poetry-core"]
-build-backend = "poetry.core.masonry.api"
+requires = ["uv_build>=0.13,<0.14"]
+build-backend = "uv_build"
 
-[tool.bumpver]
-current_version = "2024.11.1019"
-version_pattern = "YYYY.MM.BUILD[-PYTAGNUM]"
-commit_message = "bump version {old_version} -> {new_version}"
-commit = true
-tag = true
-push = true
+[tool.uv.build-backend]
+module-name = "mp3tagger"
 
-[tool.bumpver.file_patterns]
-"pyproject.toml" = [
-    '^version = "{version}"',
-    '^current_version = "{version}"',
+[dependency-groups]
+dev = [
+    "mypy>=1.2.0",
+    "pillow>=11.3.0",
+    "prek>=0.3.0",
+    "pypi-simple>=1.4.0",
+    "pytest>=7.3.1",
+    "pytest-cov>=6.2.1",
+    "pytest-resource-path>=1.3.0",
+    "reportlab>=4.4.3",
+    "ruff>=0.12.9",
+    "setuptools>=68.0.0",
+    "sniffio>=1.3.1",
 ]
 
-[tool.black]
-line_length = 100
-target-version = ['py311']
+docs = [
+    "myst-parser>=0.16",
+    "sphinx>=4.0",
+    "sphinx-autobuild>=2021.0",
+    "sphinx-rtd-theme>=1.0",
+]
 
-[tool.isort]
-profile = "black"
-line_length = 100
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+fix = false
+# Ensure IDEs and Ruff agree on src-layout and paths
+src = ["src", "tests"]
+respect-gitignore = true
 
-[tool.pytest.ini_options]
-pythonpath = "src/mp3tagger"
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["D"]
+
+[tool.ruff.lint]
+select = [
+    "E", # pycodestyle errors (incl. E501)
+    "W", # pycodestyle warnings
+    "F", # pyflakes
+    "I", # isort (imports)
+    "UP", # pyupgrade
+    "B", # flake8-bugbear
+    "C4", # flake8-comprehensions
+    "SIM", # flake8-simplify
+    "BLE", # flake8-blind-except (broad Exception)
+    "PL", # Pylint-inspired (PLC/PLE/PLR/PLW) -> import-outside, too-many-locals, etc.
+    "RUF"  # Ruff-specific
+]
+extend-select = ["D100", "D101", "D102", "D103"]
+
+ignore = [
+    "PLR0913", # too many arguments
+    "PLR0912", # too many branches
+    "PLR0915", # too many statements
+    "PLR2004", # magic value in comparison
+    "E501", # ignore long lines in triple-quoted strings
+    # Optionally keep Ruff from combining imports in ways that can fight Black
+    "ISC001"
+]
+
+[tool.ruff.lint.pylint]
+max-locals = 15
+max-returns = 6
+max-branches = 12
+max-statements = 50
+
+[tool.ruff.lint.isort]
+known-first-party = ["mp3tagger"]
+combine-as-imports = true
+
+[tool.ruff.format]
+# optional, but nice to be explicit
+quote-style = "double"
+indent-style = "space"
+

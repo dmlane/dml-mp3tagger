@@ -1,7 +1,11 @@
-""" Test config functionality"""
+"""Test config functionality"""
 
 import os
 import shutil
+import subprocess
+import sys
+
+import pytest
 
 from mp3tagger import config
 
@@ -46,6 +50,46 @@ def test_config_not_overwritten(monkeypatch):
     os.makedirs(OVERRIDE_DIR, exist_ok=True)
     shutil.copy(TEST_CONFIG, OVERRIDE_CONFIG)
     _ = config.read_config("mp3tagger")
-    with open(OVERRIDE_CONFIG, "r", encoding="ascii") as override_file:
-        with open(TEST_CONFIG, "r", encoding="ascii") as test_file:
-            assert list(test_file) == list(override_file)
+    with (
+        open(OVERRIDE_CONFIG, encoding="ascii") as override_file,
+        open(TEST_CONFIG, encoding="ascii") as test_file,
+    ):
+        assert list(test_file) == list(override_file)
+
+
+@pytest.mark.parametrize(
+    ("platform", "xdg", "legacy_base"),
+    [
+        ("darwin", None, "Library/Application Support"),
+        ("darwin", "absolute", "Library/Application Support"),
+        ("linux", None, ".config"),
+        ("linux", "absolute", "xdg"),
+        ("linux", "relative", "xdg"),
+        ("linux", "", "."),
+    ],
+)
+def test_existing_config_at_legacy_location(tmp_path, monkeypatch, platform, xdg, legacy_base):
+    legacy_file = tmp_path / legacy_base / "net.dmlane" / "mp3tagger.ini"
+    legacy_file.parent.mkdir(parents=True)
+    original = "[mp3tagger]\nlog_retention_days = 37\n"
+    legacy_file.write_text(original, encoding="utf-8")
+    monkeypatch.setenv("HOME", str(tmp_path))
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    if xdg is not None:
+        monkeypatch.setenv(
+            "XDG_CONFIG_HOME", {"absolute": str(tmp_path / "xdg"), "relative": "xdg", "": ""}[xdg]
+        )
+
+    subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import sys; sys.platform = sys.argv[1]; "
+            "from mp3tagger.config import read_config; "
+            "assert read_config('mp3tagger')['log_retention_days'] == '37'",
+            platform,
+        ],
+        cwd=tmp_path,
+        check=True,
+    )
+    assert legacy_file.read_text(encoding="utf-8") == original

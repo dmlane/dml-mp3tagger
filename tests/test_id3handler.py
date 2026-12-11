@@ -1,4 +1,4 @@
-""" test_id3handler.py"""
+"""test_id3handler.py"""
 
 import os
 import shutil
@@ -40,6 +40,7 @@ def test_id3handler_on_valid_file():
         backup_dir=BACKUP_DIR,
         reject_dir=REJECT_DIR,
     )
+    assert ID3Handler().process_podcast(md) == 0
     expected_output = (
         f"IDv2 tag info for {md.temp_fn}\n"
         "TALB=testAlbum\n"
@@ -48,9 +49,6 @@ def test_id3handler_on_valid_file():
         "TDRL=2024-02-29 00:00:00\n"
         "TIT2=240229-test1\n"
     )
-    id3 = ID3Handler()
-
-    assert id3.process_podcast(md) == 0
     # check results
     result = subprocess.run(["mid3v2", "-l", md.temp_fn], stdout=subprocess.PIPE, check=True)
     res_stdout = result.stdout.decode("utf-8")
@@ -67,6 +65,7 @@ def test_id3handler_on_file_without_metadata():
         reject_dir=REJECT_DIR,
     )
 
+    assert ID3Handler().process_podcast(md) == 0
     expected_output = (
         f"IDv2 tag info for {md.temp_fn}\n"
         "TALB=testAlbum\n"
@@ -76,9 +75,6 @@ def test_id3handler_on_file_without_metadata():
         "TIT2=240113-bad_mp3\n"
     )
 
-    id3 = ID3Handler()
-
-    assert id3.process_podcast(md) == 0
     # check results
     result = subprocess.run(["mid3v2", "-l", md.temp_fn], stdout=subprocess.PIPE, check=True)
 

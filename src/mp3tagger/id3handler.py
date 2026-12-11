@@ -56,9 +56,10 @@ class ID3Handler:
 
     def set_tag(self, tag, value, any_value=False):
         """Set id3 tag if not already set to correct value or any_value is True"""
-        if tag[0] in self.audio.keys():
-            if any_value or self.audio[tag[0]] == tag[1](encoding=3, text=value):
-                return
+        if tag[0] in self.audio and (
+            any_value or self.audio[tag[0]] == tag[1](encoding=3, text=value)
+        ):
+            return
         self.audio[tag[0]] = tag[1](encoding=3, text=value)
         self.dirty = True
 
@@ -75,21 +76,21 @@ class ID3Handler:
 
         formatted_date = release_date.strftime("%Y-%m-%dT%H:%M:%S")
         # Copy the mp3 to a temporary file to work on
-        copy_to_temp(md)
+        temp_path = copy_to_temp(md)
         try:
-            self.audio = MP3(md.temp_fn)
+            MP3(temp_path)
         except mutagen.mp3.HeaderNotFoundError as e:
             result = ffmpeg_recover(md)
             if result != 0:
                 raise MyException(msg=f"{md.input_file} is not a valid MP3", code=2) from e
             self.dirty = True
         try:
-            self.audio = ID3(md.temp_fn)
+            self.audio = ID3(temp_path)
         except mutagen.id3.ID3NoHeaderError:
             self.audio = ID3()
             self.dirty = True
         self.dirty = self.dirty or (self.audio.version < REQUIRED_VERSION)
-        if TITLE[0] in self.audio.keys():
+        if TITLE[0] in self.audio:
             title = derive_title(self.audio[TITLE[0]].text[0])
         else:
             title = md.basename
@@ -101,6 +102,6 @@ class ID3Handler:
         self.set_tag(RELEASE_DATE, formatted_date)
         self.set_tag(ALBUM, md.album_name)
         if self.dirty:
-            self.audio.save(md.temp_fn)
+            self.audio.save(temp_path)
 
         return 0
