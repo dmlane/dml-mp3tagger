@@ -92,4 +92,3 @@ combine-as-imports = true
 # optional, but nice to be explicit
 quote-style = "double"
 indent-style = "space"
-
